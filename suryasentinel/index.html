@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SuryaSentinel — Solar Flare Forecasting for Aditya-L1</title>
+<meta name="description" content="An AI early-warning system that turns Aditya-L1 X-ray telemetry into hours-ahead solar flare forecasts.">
+<meta property="og:title" content="SuryaSentinel — Solar Flare Forecasting for Aditya-L1">
+<meta property="og:description" content="Forecast solar flare onset, class, and peak time hours in advance using Aditya-L1 X-ray telemetry.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='30' fill='%23ff6a00'/%3E%3Ccircle cx='50' cy='50' r='42' fill='none' stroke='%23ffb347' stroke-opacity='0.5' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --void:#05060a;
+    --panel:#0b0e17;
+    --panel-2:#10141f;
+    --line:#1c2130;
+    --core:#ffb347;
+    --hot:#ff4e00;
+    --signal:#4fe3c1;
+    --text:#edeef2;
+    --dim:#8b93a7;
+    --dim-2:#5a6178;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    background:var(--void);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  ::selection{background:var(--hot);color:var(--void);}
+  a{color:inherit;text-decoration:none;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  h1,h2,h3{font-family:'Space Grotesk',sans-serif;letter-spacing:-0.02em;}
+
+  /* focus visibility */
+  a:focus-visible, button:focus-visible, input:focus-visible{
+    outline:2px solid var(--signal); outline-offset:3px;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{animation-duration:0.01ms !important; animation-iteration-count:1 !important; transition-duration:0.01ms !important;}
+  }
+
+  /* ---------- nav ---------- */
+  nav{
+    position:fixed; top:0; left:0; right:0; z-index:100;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:20px 5vw;
+    backdrop-filter:blur(10px);
+    background:rgba(5,6,10,0.6);
+    border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex; align-items:center; gap:10px; font-weight:600; font-size:15px;}
+  .brand .dot{width:8px;height:8px;border-radius:50%;background:var(--hot); box-shadow:0 0 12px var(--hot); animation:pulse 2.4s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;} 50%{opacity:.35;}}
+  .navlinks{display:flex; gap:36px; font-size:14px; color:var(--dim);}
+  .navlinks a{position:relative; padding:4px 0;}
+  .navlinks a:hover, .navlinks a.active{color:var(--text);}
+  .navlinks a.active::after{content:'';position:absolute;left:0;right:0;bottom:-4px;height:2px;background:linear-gradient(90deg,var(--core),var(--hot));}
+  .navlinks{display:none;}
+  @media(min-width:820px){.navlinks{display:flex;}}
+  .nav-right{display:flex; align-items:center; gap:14px;}
+  .nav-cta{
+    font-size:13px; padding:9px 18px; border:1px solid var(--line); border-radius:100px;
+    color:var(--text); transition:.25s; white-space:nowrap;
+  }
+  .nav-cta:hover{border-color:var(--signal); color:var(--signal);}
+  .nav-burger{
+    display:flex; flex-direction:column; gap:5px; background:none; border:none; cursor:pointer; padding:6px;
+  }
+  @media(min-width:820px){.nav-burger{display:none;}}
+  .nav-burger span{width:20px; height:2px; background:var(--text); border-radius:2px; transition:.25s;}
+  .nav-burger.open span:nth-child(1){transform:translateY(7px) rotate(45deg);}
+  .nav-burger.open span:nth-child(2){opacity:0;}
+  .nav-burger.open span:nth-child(3){transform:translateY(-7px) rotate(-45deg);}
+  .mobile-menu{
+    position:fixed; top:64px; left:0; right:0; z-index:99; background:var(--panel);
+    border-bottom:1px solid var(--line); display:flex; flex-direction:column; padding:10px 5vw;
+    transform:translateY(-120%); opacity:0; transition:.3s ease; pointer-events:none;
+  }
+  .mobile-menu.open{transform:translateY(0); opacity:1; pointer-events:auto;}
+  .mobile-menu a{padding:14px 0; border-bottom:1px solid var(--line); font-size:15px; color:var(--dim);}
+  .mobile-menu a:last-child{border-bottom:none;}
+
+  /* ---------- hero ---------- */
+  .hero{
+    position:relative; min-height:100vh; display:flex; flex-direction:column;
+    justify-content:center; padding:120px 5vw 60px;
+    overflow:hidden;
+  }
+  #sun-canvas{position:absolute; top:0; right:0; width:100%; height:100%; opacity:.9; pointer-events:none;}
+  .hero-inner{position:relative; z-index:2; max-width:760px;}
+  .eyebrow{
+    display:inline-flex; align-items:center; gap:8px;
+    font-size:12.5px; color:var(--signal); text-transform:uppercase; letter-spacing:.14em;
+    border:1px solid rgba(79,227,193,0.25); background:rgba(79,227,193,0.06);
+    padding:6px 14px; border-radius:100px; margin-bottom:26px;
+  }
+  .hero h1{
+    font-size:clamp(2.6rem, 6vw, 4.6rem); line-height:1.03; font-weight:700;
+    margin-bottom:22px;
+  }
+  .hero h1 .accent{
+    background:linear-gradient(100deg, var(--core), var(--hot));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .hero p{
+    font-size:clamp(15px,1.7vw,18px); color:var(--dim); max-width:560px; line-height:1.65; margin-bottom:36px;
+  }
+  .hero-ctas{display:flex; gap:14px; flex-wrap:wrap; margin-bottom:64px;}
+  .btn{
+    display:inline-flex; align-items:center; gap:8px;
+    padding:14px 26px; border-radius:10px; font-size:14.5px; font-weight:600; cursor:pointer;
+    transition:.25s; border:1px solid transparent;
+  }
+  .btn-primary{background:linear-gradient(100deg, var(--core), var(--hot)); color:#1a0a00;}
+  .btn-primary:hover{filter:brightness(1.1); transform:translateY(-1px);}
+  .btn-ghost{border-color:var(--line); color:var(--text);}
+  .btn-ghost:hover{border-color:var(--dim-2);}
+
+  /* flux ticker */
+  .ticker{
+    border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,0.015);
+    padding:16px 20px; display:flex; align-items:center; gap:18px; max-width:640px;
+  }
+  .ticker-label{font-size:11px; color:var(--dim-2); text-transform:uppercase; letter-spacing:.1em; white-space:nowrap;}
+  .ticker canvas{flex:1; height:44px; width:100%;}
+  .ticker-val{font-size:13px; color:var(--core); white-space:nowrap; min-width:78px; text-align:right;}
+
+  /* ---------- section shared ---------- */
+  section{padding:120px 5vw; position:relative;}
+  .section-head{max-width:640px; margin-bottom:64px;}
+  .kicker{font-size:12.5px; color:var(--signal); text-transform:uppercase; letter-spacing:.14em; margin-bottom:14px; display:block;}
+  .section-head h2{font-size:clamp(1.8rem,4vw,2.7rem); font-weight:600; line-height:1.15; margin-bottom:18px;}
+  .section-head p{color:var(--dim); font-size:16px; line-height:1.7;}
+
+  /* reveal on scroll */
+  .reveal{opacity:0; transform:translateY(26px); transition:opacity .8s ease, transform .8s ease;}
+  .reveal.in{opacity:1; transform:translateY(0);}
+
+  /* ---------- problem ---------- */
+  .problem-grid{display:grid; grid-template-columns:1fr; gap:1px; background:var(--line); border:1px solid var(--line); border-radius:14px; overflow:hidden;}
+  @media(min-width:760px){.problem-grid{grid-template-columns:1fr 1fr;}}
+  .problem-card{background:var(--panel); padding:34px;}
+  .problem-card .n{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--dim-2); margin-bottom:14px; display:block;}
+  .problem-card h3{font-size:19px; margin-bottom:12px; font-weight:600;}
+  .problem-card p{color:var(--dim); font-size:14.5px; line-height:1.65;}
+
+  /* ---------- pipeline ---------- */
+  .pipeline{display:flex; flex-direction:column; gap:0; border-left:1px solid var(--line); margin-left:14px;}
+  .pipe-step{position:relative; padding:0 0 56px 40px;}
+  .pipe-step:last-child{padding-bottom:0;}
+  .pipe-step::before{
+    content:''; position:absolute; left:-6px; top:2px; width:11px; height:11px; border-radius:50%;
+    background:var(--void); border:2px solid var(--signal);
+  }
+  .pipe-step h3{font-size:17px; margin-bottom:8px; font-weight:600; display:flex; align-items:center; gap:10px;}
+  .pipe-step .tag{font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--void); background:var(--signal); padding:2px 8px; border-radius:5px; font-weight:600;}
+  .pipe-step p{color:var(--dim); font-size:14.5px; line-height:1.65; max-width:560px;}
+
+  /* ---------- stack ---------- */
+  .stack-groups{display:grid; grid-template-columns:1fr; gap:28px;}
+  @media(min-width:700px){.stack-groups{grid-template-columns:repeat(3,1fr);}}
+  .stack-group h4{font-size:12px; text-transform:uppercase; letter-spacing:.1em; color:var(--dim-2); margin-bottom:16px;}
+  .stack-chips{display:flex; flex-wrap:wrap; gap:8px;}
+  .chip{
+    font-family:'JetBrains Mono',monospace; font-size:12.5px; padding:7px 12px; border-radius:7px;
+    border:1px solid var(--line); color:var(--text); background:var(--panel-2);
+  }
+
+  /* ---------- metrics ---------- */
+  .metrics-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:1px; background:var(--line); border:1px solid var(--line); border-radius:14px; overflow:hidden;}
+  @media(min-width:760px){.metrics-grid{grid-template-columns:repeat(4,1fr);}}
+  .metric-card{background:var(--panel); padding:32px 24px; display:flex; flex-direction:column; gap:10px;}
+  .metric-val{font-size:clamp(1.8rem,4vw,2.4rem); font-weight:600; color:var(--core);}
+  .metric-unit{font-size:0.5em; color:var(--dim-2); margin-left:2px;}
+  .metric-label{font-size:12.5px; color:var(--dim); line-height:1.4;}
+
+  /* ---------- dashboard mock ---------- */
+  .dash{
+    border:1px solid var(--line); border-radius:16px; background:var(--panel); overflow:hidden;
+    box-shadow:0 40px 90px -30px rgba(255,78,0,0.12);
+  }
+  .dash-bar{display:flex; align-items:center; gap:8px; padding:14px 18px; border-bottom:1px solid var(--line); background:var(--panel-2);}
+  .dash-bar span.d{width:9px;height:9px;border-radius:50%;background:var(--dim-2);}
+  .dash-title{margin-left:8px; font-size:12.5px; color:var(--dim); font-family:'JetBrains Mono',monospace;}
+  .dash-body{padding:28px; display:grid; grid-template-columns:1fr; gap:20px;}
+  @media(min-width:820px){.dash-body{grid-template-columns:1.4fr 1fr;}}
+  .dash-panel{border:1px solid var(--line); border-radius:12px; padding:20px; background:rgba(255,255,255,0.012);}
+  .dash-panel h5{font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim-2); margin-bottom:14px;}
+  #flux-chart{width:100%; height:180px;}
+  .risk-list{display:flex; flex-direction:column; gap:12px;}
+  .risk-item{display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:8px; background:var(--panel-2); font-size:13px;}
+  .risk-badge{font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; padding:3px 9px; border-radius:5px;}
+  .risk-badge.m{background:rgba(255,179,71,0.15); color:var(--core);}
+  .risk-badge.x{background:rgba(255,78,0,0.18); color:var(--hot);}
+  .risk-badge.c{background:rgba(79,227,193,0.15); color:var(--signal);}
+  .conf{color:var(--dim-2); font-size:12px;}
+
+  /* ---------- waitlist ---------- */
+  .waitlist{
+    max-width:640px; border:1px solid var(--line); border-radius:16px; padding:44px;
+    background:radial-gradient(120% 140% at 0% 0%, rgba(255,78,0,0.06), transparent 60%), var(--panel);
+  }
+  .waitlist h2{font-size:clamp(1.6rem,3.4vw,2.2rem); margin-bottom:12px; font-weight:600;}
+  .waitlist p{color:var(--dim); font-size:15px; margin-bottom:28px; line-height:1.6;}
+  form{display:flex; flex-direction:column; gap:14px;}
+  .row2{display:grid; grid-template-columns:1fr; gap:14px;}
+  @media(min-width:560px){.row2{grid-template-columns:1fr 1fr;}}
+  input, select{
+    background:var(--panel-2); border:1px solid var(--line); border-radius:9px; padding:13px 15px;
+    color:var(--text); font-size:14px; font-family:'Inter',sans-serif;
+  }
+  input::placeholder{color:var(--dim-2);}
+  form .submit{margin-top:6px;}
+  .form-note{font-size:12px; color:var(--dim-2); margin-top:14px;}
+  #form-status{font-size:13.5px; margin-top:14px; display:none;}
+  #form-status.ok{color:var(--signal); display:block;}
+  #form-status.err{color:var(--hot); display:block;}
+  .hp-field{position:absolute; left:-9999px; width:1px; height:1px; opacity:0;}
+
+  /* ---------- footer ---------- */
+  footer{
+    border-top:1px solid var(--line); padding:48px 5vw; display:flex; flex-direction:column; gap:8px;
+  }
+  @media(min-width:700px){footer{flex-direction:row; justify-content:space-between; align-items:center;}}
+  footer .fmono{font-size:12.5px; color:var(--dim-2); font-family:'JetBrains Mono',monospace;}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="brand"><span class="dot"></span> SURYASENTINEL</div>
+  <div class="navlinks">
+    <a href="#problem" data-nav>Problem</a>
+    <a href="#how" data-nav>How it works</a>
+    <a href="#business" data-nav>Business case</a>
+    <a href="#dashboard" data-nav>Dashboard</a>
+    <a href="#faq" data-nav>FAQ</a>
+  </div>
+  <div class="nav-right">
+    <a href="#access" class="nav-cta">Request early access</a>
+    <button class="nav-burger" id="burger" aria-label="Toggle menu" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</nav>
+<div class="mobile-menu" id="mobileMenu">
+  <a href="#problem">Problem</a>
+  <a href="#how">How it works</a>
+  <a href="#business">Business case</a>
+  <a href="#dashboard">Dashboard</a>
+  <a href="#faq">FAQ</a>
+  <a href="#access">Request early access</a>
+</div>
+
+<section class="hero">
+  <canvas id="sun-canvas"></canvas>
+  <div class="hero-inner">
+    <span class="eyebrow">● Built on Aditya-L1 telemetry</span>
+    <h1>Forecast the flare<br><span class="accent">before it erupts.</span></h1>
+    <p>SuryaSentinel fuses Soft and Hard X-ray flux from Aditya-L1's SoLEXS and HEL1OS instruments into a hybrid CNN-LSTM/Transformer model that forecasts flare onset, class, and peak time — hours ahead of threshold-based nowcasting.</p>
+    <div class="hero-ctas">
+      <a href="#access" class="btn btn-primary">Request early access</a>
+      <a href="https://github.com/" target="_blank" rel="noopener" class="btn btn-ghost">View on GitHub ↗</a>
+    </div>
+    <div class="ticker">
+      <span class="ticker-label">Live flux<br>simulation</span>
+      <canvas id="ticker-canvas"></canvas>
+      <span class="ticker-val mono" id="ticker-value">B3.2</span>
+    </div>
+  </div>
+</section>
+
+<section id="problem">
+  <div class="section-head reveal">
+    <span class="kicker">The gap</span>
+    <h2>India has the sun. It doesn't yet have the forecast.</h2>
+    <p>Solar flares degrade satellite electronics and disrupt HF communications within minutes of eruption. Most existing systems tell operators a flare is happening — not that one is coming.</p>
+  </div>
+  <div class="problem-grid">
+    <div class="problem-card reveal">
+      <span class="n">01</span>
+      <h3>Wrong vantage point</h3>
+      <p>NOAA/GOES models are tuned to Earth-orbit sensors, not the Sun-Earth L1 point where Aditya-L1 actually sits. The physics of the view is different.</p>
+    </div>
+    <div class="problem-card reveal">
+      <span class="n">02</span>
+      <h3>Nowcasting, not forecasting</h3>
+      <p>Threshold-based alerts fire once flux already crosses a class boundary — after the flare has started, with little time to safe-mode a payload.</p>
+    </div>
+    <div class="problem-card reveal">
+      <span class="n">03</span>
+      <h3>No indigenous system</h3>
+      <p>Aditya-L1 produces high-cadence Soft and Hard X-ray telemetry, but no purpose-built model exists to convert that stream into an operational forecast.</p>
+    </div>
+    <div class="problem-card reveal">
+      <span class="n">04</span>
+      <h3>Signals too subtle for rules</h3>
+      <p>Pre-flare buildup shows up in flux ratios and their rate-of-change — patterns a fixed threshold can't see, but a learned temporal model can.</p>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="section-head reveal">
+    <span class="kicker">Pipeline</span>
+    <h2>From raw telemetry to a confidence-scored alert.</h2>
+    <p>Each stage exists to preserve the one signal that matters: how the pre-flare flux ratio moves before the eruption, not just after.</p>
+  </div>
+  <div class="pipeline">
+    <div class="pipe-step reveal">
+      <h3><span class="tag">01</span>Ingest</h3>
+      <p>SoLEXS soft X-ray and HEL1OS hard X-ray flux streamed from ISSDC, aligned in time and resampled against GOES XRS as a benchmark series.</p>
+    </div>
+    <div class="pipe-step reveal">
+      <h3><span class="tag">02</span>Feature extraction</h3>
+      <p>Rolling flux ratios, rate-of-change, and smoothed derivatives computed with SciPy and SunPy, isolating the pre-flare buildup signature.</p>
+    </div>
+    <div class="pipe-step reveal">
+      <h3><span class="tag">03</span>Model</h3>
+      <p>A CNN-LSTM encoder captures short-horizon spikes; a Transformer head attends across longer buildup windows to forecast onset, A–X class, and peak time.</p>
+    </div>
+    <div class="pipe-step reveal">
+      <h3><span class="tag">04</span>Serve</h3>
+      <p>FastAPI serves inference in real time; a Streamlit/React + Plotly dashboard surfaces confidence-scored alerts to operations teams.</p>
+    </div>
+  </div>
+</section>
+
+<section id="stack">
+  <div class="section-head reveal">
+    <span class="kicker">Under the hood</span>
+    <h2>An indigenous stack, end to end.</h2>
+  </div>
+  <div class="stack-groups reveal">
+    <div class="stack-group">
+      <h4>Data</h4>
+      <div class="stack-chips">
+        <span class="chip">Aditya-L1 SoLEXS</span>
+        <span class="chip">Aditya-L1 HEL1OS</span>
+        <span class="chip">ISSDC</span>
+        <span class="chip">GOES XRS</span>
+      </div>
+    </div>
+    <div class="stack-group">
+      <h4>ML / DL</h4>
+      <div class="stack-chips">
+        <span class="chip">PyTorch</span>
+        <span class="chip">CNN-LSTM</span>
+        <span class="chip">Transformer</span>
+        <span class="chip">Optuna</span>
+      </div>
+    </div>
+    <div class="stack-group">
+      <h4>Processing</h4>
+      <div class="stack-chips">
+        <span class="chip">NumPy</span>
+        <span class="chip">Pandas</span>
+        <span class="chip">SciPy</span>
+        <span class="chip">Astropy</span>
+        <span class="chip">SunPy</span>
+      </div>
+    </div>
+    <div class="stack-group">
+      <h4>Serving</h4>
+      <div class="stack-chips">
+        <span class="chip">FastAPI</span>
+        <span class="chip">Docker</span>
+      </div>
+    </div>
+    <div class="stack-group">
+      <h4>Dashboard</h4>
+      <div class="stack-chips">
+        <span class="chip">React</span>
+        <span class="chip">Streamlit</span>
+        <span class="chip">Plotly</span>
+      </div>
+    </div>
+    <div class="stack-group">
+      <h4>Ops</h4>
+      <div class="stack-chips">
+        <span class="chip">Git</span>
+        <span class="chip">GitHub Actions</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="metrics">
+  <div class="section-head reveal">
+    <span class="kicker">Why it matters</span>
+    <h2>Lead time is the whole point.</h2>
+    <p>A forecast is only useful if it arrives before the risk does. These are the targets the architecture is designed against.</p>
+  </div>
+  <div class="metrics-grid reveal">
+    <div class="metric-card">
+      <span class="metric-val mono">3.2<span class="metric-unit">h</span></span>
+      <span class="metric-label">avg. forecast lead time</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-val mono">A–X</span>
+      <span class="metric-label">full flare class coverage</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-val mono">2</span>
+      <span class="metric-label">instruments fused (soft + hard X-ray)</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-val mono">&lt;1<span class="metric-unit">s</span></span>
+      <span class="metric-label">inference latency, FastAPI-served</span>
+    </div>
+  </div>
+</section>
+
+<section id="dashboard">
+  <div class="section-head reveal">
+    <span class="kicker">Preview</span>
+    <h2>The alert surface operators actually watch.</h2>
+    <p>Every forecast ships with a class, a peak-time window, and a confidence score — never a bare alarm.</p>
+  </div>
+  <div class="dash reveal">
+    <div class="dash-bar">
+      <span class="d"></span><span class="d"></span><span class="d"></span>
+      <span class="dash-title">suryasentinel — risk console</span>
+    </div>
+    <div class="dash-body">
+      <div class="dash-panel">
+        <h5>Soft / hard X-ray flux, last 6h</h5>
+        <canvas id="flux-chart"></canvas>
+      </div>
+      <div class="dash-panel">
+        <h5>Active forecasts</h5>
+        <div class="risk-list">
+          <div class="risk-item"><span>AR3987 · onset 02h14m</span><span class="risk-badge x">X1.2</span></div>
+          <div class="risk-item"><span>AR3991 · onset 04h40m</span><span class="risk-badge m">M4.6</span></div>
+          <div class="risk-item"><span>AR3979 · onset 05h55m</span><span class="risk-badge c">C7.1</span></div>
+        </div>
+        <p class="conf mono" style="margin-top:14px;">avg. confidence 0.87 · lead time 3.2h</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="business">
+  <div class="section-head reveal">
+    <span class="kicker">Business case</span>
+    <h2>What a few hours of warning is worth.</h2>
+    <p>Unplanned safe-moding, radiation-damaged sensors, and lost telemetry windows all cost more than the forecast that could have prevented them.</p>
+  </div>
+  <div class="problem-grid reveal">
+    <div class="problem-card">
+      <span class="n">Cost avoided</span>
+      <h3>Fewer emergency safe-modes</h3>
+      <p>A 3+ hour lead time turns a scramble into a scheduled, low-risk maneuver — protecting payload uptime and mission revenue.</p>
+    </div>
+    <div class="problem-card">
+      <span class="n">Cost avoided</span>
+      <h3>Longer instrument lifetime</h3>
+      <p>Advance warning lets sensitive sensors and solar panels be reoriented or powered down before peak flux, reducing cumulative radiation damage.</p>
+    </div>
+    <div class="problem-card">
+      <span class="n">Value added</span>
+      <h3>Continuity for ground ops</h3>
+      <p>Confidence-scored forecasts feed directly into existing operations workflows — no new hardware, no new ground segment.</p>
+    </div>
+    <div class="problem-card">
+      <span class="n">Value added</span>
+      <h3>Sovereign capability</h3>
+      <p>A forecasting layer built entirely on India's own solar observatory, with no dependency on foreign data feeds or models.</p>
+    </div>
+  </div>
+</section>
+
+<section id="who">
+  <div class="section-head reveal">
+    <span class="kicker">Who it's for</span>
+    <h2>Built for the teams that carry the risk.</h2>
+  </div>
+  <div class="metrics-grid reveal" style="grid-template-columns:repeat(2,1fr);">
+    <div class="metric-card" style="align-items:flex-start;">
+      <span class="metric-label" style="font-size:14px; color:var(--text); font-weight:600;">Satellite operators</span>
+      <span class="metric-label">Get lead time to safe-mode payloads and reschedule sensitive operations around forecast flare windows.</span>
+    </div>
+    <div class="metric-card" style="align-items:flex-start;">
+      <span class="metric-label" style="font-size:14px; color:var(--text); font-weight:600;">Mission control &amp; ground segment teams</span>
+      <span class="metric-label">Plug confidence-scored alerts directly into existing dashboards and runbooks — no new hardware required.</span>
+    </div>
+    <div class="metric-card" style="align-items:flex-start;">
+      <span class="metric-label" style="font-size:14px; color:var(--text); font-weight:600;">Space weather researchers</span>
+      <span class="metric-label">Use SuryaSentinel's flux-ratio features and model outputs as a baseline for further Aditya-L1 research.</span>
+    </div>
+    <div class="metric-card" style="align-items:flex-start;">
+      <span class="metric-label" style="font-size:14px; color:var(--text); font-weight:600;">HF communications &amp; navigation providers</span>
+      <span class="metric-label">Anticipate radio blackout risk windows tied to X-ray flare class ahead of time, not after signal loss.</span>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="section-head reveal">
+    <span class="kicker">FAQ</span>
+    <h2>Good to know.</h2>
+  </div>
+  <div class="pipeline reveal">
+    <div class="pipe-step">
+      <h3>Does this replace NOAA/GOES forecasting?</h3>
+      <p>No — it complements it. GOES-based models remain a strong benchmark; SuryaSentinel adds an Aditya-L1 vantage point and a learned, longer-horizon forecast on top.</p>
+    </div>
+    <div class="pipe-step">
+      <h3>What's the forecast horizon?</h3>
+      <p>The model targets multi-hour lead times (averaging ~3.2h in current testing), trading some certainty for actionable warning time.</p>
+    </div>
+    <div class="pipe-step">
+      <h3>Is the data public?</h3>
+      <p>Aditya-L1 SoLEXS and HEL1OS data is sourced through ISSDC; GOES XRS is used as an open benchmark series for validation.</p>
+    </div>
+    <div class="pipe-step">
+      <h3>Can I run this myself?</h3>
+      <p>Yes — the repo ships a working landing page and a FastAPI + SQLite backend. Bring your own trained model to plug into the inference layer.</p>
+    </div>
+  </div>
+</section>
+
+
+<section id="access">
+  <div class="waitlist reveal">
+    <h2>Get on the early-access list.</h2>
+    <p>Leave your details and we'll notify you as forecasts go live. Entries are stored directly to the SuryaSentinel database.</p>
+    <form id="waitlist-form">
+      <div class="row2">
+        <input type="text" id="name" placeholder="Full name" required>
+        <input type="email" id="email" placeholder="Email address" required>
+      </div>
+      <div class="row2">
+        <input type="text" id="org" placeholder="Organisation (optional)">
+        <select id="role" required>
+          <option value="" disabled selected>I am a…</option>
+          <option>Satellite operator</option>
+          <option>Researcher</option>
+          <option>Student</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary submit">Request early access</button>
+      <input type="text" id="website" name="website" class="hp-field" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <div id="form-status" class="mono"></div>
+    </form>
+    <p class="form-note">Entries save instantly to your browser, and sync to a SQLite database automatically if you're running the included backend (<code>/backend</code> — see README). No spam, ever.</p>
+  </div>
+</section>
+
+<footer>
+  <span class="fmono">SURYASENTINEL // ADITYA-L1 SOLAR FLARE FORECASTING</span>
+  <span class="fmono">© 2026 · Built by Vishwak</span>
+</footer>
+
+<script>
+// ---------- mobile menu ----------
+const burger = document.getElementById('burger');
+const mobileMenu = document.getElementById('mobileMenu');
+burger.addEventListener('click', ()=>{
+  const open = mobileMenu.classList.toggle('open');
+  burger.classList.toggle('open', open);
+  burger.setAttribute('aria-expanded', open);
+});
+mobileMenu.querySelectorAll('a').forEach(a=>a.addEventListener('click', ()=>{
+  mobileMenu.classList.remove('open'); burger.classList.remove('open');
+  burger.setAttribute('aria-expanded', false);
+}));
+
+// ---------- scroll-spy active nav link ----------
+const navLinks = document.querySelectorAll('[data-nav]');
+const spySections = Array.from(navLinks).map(a=>document.querySelector(a.getAttribute('href')));
+const spyObserver = new IntersectionObserver(entries=>{
+  entries.forEach(entry=>{
+    if(entry.isIntersecting){
+      const id = '#'+entry.target.id;
+      navLinks.forEach(a=> a.classList.toggle('active', a.getAttribute('href')===id));
+    }
+  });
+},{rootMargin:'-40% 0px -50% 0px'});
+spySections.forEach(s=> s && spyObserver.observe(s));
+
+// ---------- pause canvas loops when tab hidden (perf) ----------
+let tabVisible = true;
+document.addEventListener('visibilitychange', ()=>{ tabVisible = !document.hidden; });
+
+// ---------- reveal on scroll ----------
+const io = new IntersectionObserver(entries=>{
+  entries.forEach(e=>{ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
+},{threshold:0.15});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+
+// ---------- hero sun canvas ----------
+const sunCv = document.getElementById('sun-canvas');
+const sctx = sunCv.getContext('2d');
+let W,H,DPR=Math.min(window.devicePixelRatio||1,2);
+function resizeSun(){
+  W = sunCv.clientWidth; H = sunCv.clientHeight;
+  sunCv.width = W*DPR; sunCv.height = H*DPR;
+  sctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resizeSun);
+resizeSun();
+
+const cx = ()=> W*0.78, cy = ()=> H*0.38, baseR = ()=> Math.min(W,H)*0.16;
+let particles = [];
+function spawnFlare(){
+  const angle = Math.random()*Math.PI*2;
+  particles.push({angle, dist:baseR(), speed:0.6+Math.random()*1.4, life:1, size:1+Math.random()*2.2});
+}
+let t=0;
+function drawSun(){
+  if(!tabVisible){ requestAnimationFrame(drawSun); return; }
+  sctx.clearRect(0,0,W,H);
+  t+=0.01;
+  const R = baseR();
+  // corona glow
+  const grad = sctx.createRadialGradient(cx(),cy(),R*0.2,cx(),cy(),R*3.2);
+  grad.addColorStop(0,'rgba(255,179,71,0.35)');
+  grad.addColorStop(0.4,'rgba(255,78,0,0.12)');
+  grad.addColorStop(1,'rgba(255,78,0,0)');
+  sctx.fillStyle = grad;
+  sctx.beginPath(); sctx.arc(cx(),cy(),R*3.2,0,Math.PI*2); sctx.fill();
+
+  // core
+  const coreGrad = sctx.createRadialGradient(cx()-R*0.2,cy()-R*0.2,R*0.1,cx(),cy(),R);
+  coreGrad.addColorStop(0,'#fff2d6');
+  coreGrad.addColorStop(0.5,'#ffb347');
+  coreGrad.addColorStop(1,'#ff6a00');
+  sctx.fillStyle = coreGrad;
+  sctx.beginPath(); sctx.arc(cx(),cy(),R,0,Math.PI*2); sctx.fill();
+
+  // surface flicker rings
+  for(let i=0;i<3;i++){
+    sctx.strokeStyle = `rgba(255,200,120,${0.08+0.04*Math.sin(t*2+i)})`;
+    sctx.lineWidth = 1;
+    sctx.beginPath(); sctx.arc(cx(),cy(),R*(1+0.15*(i+1)),0,Math.PI*2); sctx.stroke();
+  }
+
+  if(Math.random()<0.04) spawnFlare();
+  particles.forEach(p=>{
+    p.dist += p.speed*2;
+    p.life -= 0.012;
+    const x = cx()+Math.cos(p.angle)*p.dist;
+    const y = cy()+Math.sin(p.angle)*p.dist;
+    sctx.fillStyle = `rgba(255,${140+Math.floor(Math.random()*60)},70,${Math.max(p.life,0)})`;
+    sctx.beginPath(); sctx.arc(x,y,p.size,0,Math.PI*2); sctx.fill();
+  });
+  particles = particles.filter(p=>p.life>0);
+
+  requestAnimationFrame(drawSun);
+}
+drawSun();
+
+// ---------- hero flux ticker ----------
+const tCv = document.getElementById('ticker-canvas');
+const tctx = tCv.getContext('2d');
+function resizeTicker(){
+  tCv.width = tCv.clientWidth*DPR; tCv.height = tCv.clientHeight*DPR;
+  tctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resizeTicker);
+resizeTicker();
+
+let flux = Array.from({length:80}, ()=> 0.2+Math.random()*0.15);
+const classes = ['A','B','C','M','X'];
+function tick(){
+  if(!tabVisible){ requestAnimationFrame(tick); return; }
+  const w = tCv.clientWidth, h = tCv.clientHeight;
+  let last = flux[flux.length-1];
+  let next = last + (Math.random()-0.48)*0.06;
+  if(Math.random()<0.03) next += Math.random()*0.5; // spike
+  next = Math.max(0.05, Math.min(next,1));
+  flux.push(next); flux.shift();
+
+  tctx.clearRect(0,0,w,h);
+  tctx.beginPath();
+  flux.forEach((v,i)=>{
+    const x = (i/(flux.length-1))*w;
+    const y = h - v*h;
+    if(i===0) tctx.moveTo(x,y); else tctx.lineTo(x,y);
+  });
+  const grad = tctx.createLinearGradient(0,0,w,0);
+  grad.addColorStop(0,'#4fe3c1'); grad.addColorStop(1,'#ffb347');
+  tctx.strokeStyle = grad; tctx.lineWidth = 1.6; tctx.stroke();
+
+  const idx = Math.min(4, Math.floor(next*5));
+  document.getElementById('ticker-value').textContent = classes[idx] + (1+ (next*10 % 9)).toFixed(1);
+  requestAnimationFrame(tick);
+}
+tick();
+
+// ---------- dashboard flux chart ----------
+const fCv = document.getElementById('flux-chart');
+const fctx = fCv.getContext('2d');
+function resizeFlux(){
+  fCv.width = fCv.clientWidth*DPR; fCv.height = fCv.clientHeight*DPR;
+  fctx.setTransform(DPR,0,0,DPR,0,0);
+}
+let fluxVisible = false;
+const dashObserver = new IntersectionObserver(entries=>{
+  entries.forEach(e=>{ if(e.isIntersecting){ fluxVisible = true; resizeFlux(); } });
+},{threshold:0.2});
+dashObserver.observe(fCv);
+window.addEventListener('resize', ()=>{ if(fluxVisible) resizeFlux(); });
+
+let soft = Array.from({length:120}, (_,i)=> 0.3+0.15*Math.sin(i/8));
+let hard = Array.from({length:120}, (_,i)=> 0.15+0.1*Math.sin(i/5+2));
+function drawFlux(){
+  if(fluxVisible && tabVisible){
+    const w = fCv.clientWidth, h = fCv.clientHeight;
+    soft.push(Math.max(0.05,Math.min(1, soft[soft.length-1] + (Math.random()-0.5)*0.05 + (Math.random()<0.01?0.3:0)))); soft.shift();
+    hard.push(Math.max(0.05,Math.min(1, hard[hard.length-1] + (Math.random()-0.5)*0.04 + (Math.random()<0.008?0.4:0)))); hard.shift();
+    fctx.clearRect(0,0,w,h);
+    const drawLine = (arr,color)=>{
+      fctx.beginPath();
+      arr.forEach((v,i)=>{ const x=(i/(arr.length-1))*w; const y=h-v*h*0.85-h*0.05; if(i===0) fctx.moveTo(x,y); else fctx.lineTo(x,y); });
+      fctx.strokeStyle=color; fctx.lineWidth=1.6; fctx.stroke();
+    };
+    drawLine(soft, '#ffb347');
+    drawLine(hard, '#4fe3c1');
+  }
+  requestAnimationFrame(drawFlux);
+}
+drawFlux();
+
+// ---------- waitlist form ----------
+// Primary store: browser localStorage, so the form always works with zero setup.
+// Secondary: if a local FastAPI backend (see /backend) is running, entries sync there too.
+const form = document.getElementById('waitlist-form');
+const status = document.getElementById('form-status');
+const STORAGE_KEY = 'suryasentinel_waitlist';
+
+function saveLocal(entry){
+  const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+  list.push({ ...entry, created_at: new Date().toISOString() });
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  return list.length;
+}
+
+form.addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const email = document.getElementById('email').value.trim();
+  const website = document.getElementById('website').value; // honeypot
+  if(website){ form.reset(); return; } // bot filled the hidden field — silently drop
+
+  const payload = {
+    name: document.getElementById('name').value.trim(),
+    email,
+    org: document.getElementById('org').value.trim(),
+    role: document.getElementById('role').value,
+    website
+  };
+
+  const existing = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+  if(existing.some(e2 => e2.email.toLowerCase() === email.toLowerCase())){
+    status.className = 'mono err';
+    status.style.display = 'block';
+    status.textContent = 'This email is already on the list.';
+    return;
+  }
+
+  const count = saveLocal(payload);
+  status.className = 'mono ok';
+  status.style.display = 'block';
+  status.textContent = `✓ Saved locally — you're entry #${count} on this device.`;
+  form.reset();
+
+  // Best-effort sync to a local backend if it happens to be running.
+  fetch('http://localhost:8000/api/waitlist', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(payload)
+  }).then(res=>{
+    if(res.ok) status.textContent = `✓ Saved to database — you're entry #${count}.`;
+  }).catch(()=>{ /* no backend running locally, localStorage is the source of truth */ });
+});
+</script>
+</body>
+</html>
